@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spam Check</title>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#14213d;--mute:#5b6577;--line:#d5dbe3;--spam:#c8102e;--ham:#0f7b6c;--maybe:#b7791f}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1624;--card:#17213a;--ink:#e8edf6;--mute:#9aa6bb;--line:#2a3652;--spam:#ff5a6e;--ham:#3ecfb8;--maybe:#f0b44c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:28px 18px 60px}
+h1{font:700 2rem/1.15 Georgia,"Iowan Old Style",serif;margin:0 0 6px}
+.sub{color:var(--mute);margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+textarea{width:100%;min-height:130px;resize:vertical;border:1px solid var(--line);border-radius:8px;padding:12px;font:inherit;background:transparent;color:inherit}
+textarea:focus,button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;padding:8px 12px}
+button.go{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;padding:9px 20px}
+button.ex{font-size:.85rem;color:var(--mute)}
+.sp{flex:1}
+#res{margin-top:18px;display:none}
+.verdict{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.stamp{font:700 1.6rem Georgia,serif;letter-spacing:.06em;border:4px double currentColor;border-radius:6px;padding:6px 16px;transform:rotate(-4deg);animation:stamp .25s ease-out}
+@keyframes stamp{from{transform:rotate(-4deg) scale(1.5);opacity:0}}
+@media (prefers-reduced-motion:reduce){.stamp{animation:none}}
+.bar{height:12px;border-radius:6px;background:var(--ham);overflow:hidden;margin:14px 0 4px}
+.bar i{display:block;height:100%;background:var(--spam);transition:width .4s}
+.lbl{display:flex;justify-content:space-between;font-size:.85rem;color:var(--mute)}
+.msg{margin-top:14px;padding:12px;border-radius:8px;border:1px dashed var(--line);word-break:break-word}
+.s{background:color-mix(in srgb,var(--spam) 25%,transparent);border-radius:3px;padding:0 2px}
+.h{background:color-mix(in srgb,var(--ham) 25%,transparent);border-radius:3px;padding:0 2px}
+.note{font-size:.85rem;color:var(--mute);margin:8px 0 0}
+h2{font-size:1rem;margin:26px 0 8px}
+#hist{list-style:none;margin:0;padding:0}
+#hist li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:.9rem}
+#hist b{min-width:52px}
+#hist span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats{color:var(--mute);font-size:.85rem;margin-top:26px}
+</style>
+</head>
+<body>
+<main>
+<h1>Spam Check</h1>
+<p class="sub">Paste an email or SMS. A Naive Bayes model running in your browser tells you if it’s spam.</p>
+
+<div class="card">
+<textarea id="t" placeholder="Paste a message here…" aria-label="Message to check"></textarea>
+<div class="row">
+<button class="go" id="go">Check message</button>
+<button id="clr">Clear</button>
+<span class="sp"></span>
+</div>
+<div class="row">
+<button class="ex" data-t="WINNER!! You have won a $1000 gift card. Click http://claim-prize.xyz now to claim your free prize">Try a spam</button>
+<button class="ex" data-t="URGENT: your bank account is suspended. Verify your password immediately at http://secure-login.co">Try a phishing</button>
+<button class="ex" data-t="Hey, are we still meeting for lunch tomorrow? I'll be a few minutes late.">Try a normal text</button>
+</div>
+
+<div id="res" aria-live="polite">
+<div class="verdict"><div class="stamp" id="stamp"></div><div id="conf"></div></div>
+<div class="bar"><i id="fill"></i></div>
+<div class="lbl"><span>Not spam</span><span>Spam</span></div>
+<div class="msg" id="msg"></div>
+<p class="note"><span class="s">Red</span> words pushed toward spam, <span class="h">green</span> words toward not spam.</p>
+</div>
+</div>
+
+<h2>Recent checks</h2>
+<ul id="hist"><li style="color:var(--mute)">Nothing checked yet.</li></ul>
+<p class="stats" id="stats"></p>
+</main>
+
+<script>
+const SPAM=[
+"WINNER!! You have won a $1000 gift card. Click http://claim-prize.xyz now to claim",
+"Congratulations! You've been selected for a free iPhone. Reply YES to claim your prize",
+"URGENT: your bank account is suspended. Verify your password at http://secure-login.co immediately",
+"Get cheap loans approved instantly no credit check apply now",
+"Free entry in our weekly draw to win cash! Text WIN to 80085 now",
+"Buy cheap meds online viagra discount 80% off limited offer",
+"You have been pre-approved for a credit card. Claim your free bonus today",
+"Earn $5000 per week working from home. No experience needed. Click here",
+"Final notice: your package could not be delivered. Pay the fee at http://track-parcel.info",
+"Hot singles in your area want to meet you. Click now free signup",
+"Limited time offer! Act now and get 50% off. Unsubscribe to stop",
+"Claim your free vacation to Bahamas. Call 09061701461 now, winner!!!",
+"Your PayPal account has been limited. Confirm your details now to avoid closure http://paypal-verify.net",
+"Make money fast with this crypto investment guaranteed 300% returns",
+"Lottery winner! You won 1,000,000 dollars. Send your bank details to claim",
+"Exclusive deal just for you: free gift, no obligation, click to redeem",
+"Dear customer your account will be closed. Update your information urgently",
+"CONGRATS you won a free cruise, txt STOP to opt out, claim now",
+"Lose weight fast with this miracle pill, order now and get free shipping",
+"Cash prize waiting! Call now to claim your reward before it expires"];
+const HAM=[
+"Hey, are we still meeting for lunch tomorrow at 1?",
+"Can you send me the notes from today's lecture?",
+"I'll be home late tonight, don't wait for dinner",
+"Happy birthday! Hope you have a wonderful day with family",
+"The meeting has been moved to 3 pm in the conference room",
+"Please review the attached report and let me know your thoughts",
+"Don't forget to pick up milk and bread on your way home",
+"Thanks for helping me with the project, I really appreciate it",
+"Did you watch the match last night? It was amazing",
+"Mom called, she wants you to call her back when you're free",
+"I'm running ten minutes late, see you at the cafe soon",
+"Your appointment with Dr. Smith is confirmed for Monday morning",
+"Let's go over the assignment together after class today",
+"Can we reschedule our call to Thursday afternoon?",
+"I loved the movie, we should go again this weekend",
+"The assignment deadline is Friday, submit it on the portal",
+"Sorry I missed your call, I was in a meeting. Talk later",
+"Dinner at my place on Saturday? I'm making pasta",
+"Here are the photos from our trip, tell me which ones you like",
+"Good morning! Hope you slept well, see you at the office"];
+
+function tok(s){
+  const caps=(s.match(/[A-Z]/g)||[]).length/Math.max(1,(s.match(/[A-Za-z]/g)||[]).length)>.4;
+  let t=s.replace(/https?:\/\/\S+|www\.\S+/gi,' urltoken ')
+         .replace(/\d[\d,.]{4,}/g,' longnum ').replace(/[$£€]/g,' moneysym ')
+         .replace(/\d+%/g,' pct ').toLowerCase().match(/[a-z']+|!{1}/g)||[];
+  t=t.filter(w=>w.length>1||w==='!');
+  if(caps)t.push('capstoken');
+  return t;
+}
+function train(docs){
+  const m={w:{spam:{},ham:{}},n:{spam:0,ham:0},tot:{spam:0,ham:0},V:new Set()};
+  for(const [txt,c] of docs){m.n[c]++;for(const w of tok(txt)){m.w[c][w]=(m.w[c][w]||0)+1;m.tot[c]++;m.V.add(w)}}
+  return m;
+}
+function p(m,w,c){return ((m.w[c][w]||0)+1)/(m.tot[c]+m.V.size+1)}
+function llr(m,w){return m.V.has(w)?Math.log(p(m,w,'spam')/p(m,w,'ham')):0}
+function score(m,txt){
+  let d=Math.log(m.n.spam/m.n.ham);
+  for(const w of tok(txt))d+=llr(m,w);
+  return 1/(1+Math.exp(-d/ Math.max(1,Math.sqrt(tok(txt).length/6))));
+}
+const DATA=[...SPAM.map(x=>[x,'spam']),...HAM.map(x=>[x,'ham'])];
+const model=train(DATA);
+
+// leave-one-out accuracy
+let ok=0;
+DATA.forEach((d,i)=>{const m=train(DATA.filter((_,j)=>j!==i));if((score(m,d[0])>=.5?'spam':'ham')===d[1])ok++});
+document.getElementById('stats').textContent=
+ `Model: Naive Bayes trained on ${DATA.length} sample messages, ${Math.round(ok/DATA.length*100)}% leave-one-out accuracy. Small demo dataset, so treat results as a guide, not a guarantee.`;
+
+const $=id=>document.getElementById(id);
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const hist=[];
+
+function run(){
+  const txt=$('t').value.trim();
+  if(!txt){$('t').focus();return}
+  const sc=score(model,txt),pct=Math.round(sc*100);
+  let label,color;
+  if(sc>=.6){label='SPAM';color='var(--spam)'}
+  else if(sc<=.4){label='NOT SPAM';color='var(--ham)'}
+  else{label='UNSURE';color='var(--maybe)'}
+  const st=$('stamp');st.textContent=label;st.style.color=color;
+  st.style.animation='none';void st.offsetWidth;st.style.animation='';
+  $('conf').innerHTML=`<b>${pct}%</b> chance of spam`;
+  $('fill').style.width=pct+'%';
+  $('msg').innerHTML=txt.split(/(\s+)/).map(ch=>{
+    if(!ch.trim())return ch;
+    const w=tok(ch)[0];const l=w?llr(model,w):0;
+    return Math.abs(l)>.6?`<span class="${l>0?'s':'h'}">${esc(ch)}</span>`:esc(ch);
+  }).join('');
+  $('res').style.display='block';
+  hist.unshift([label,color,txt,pct]);hist.length=Math.min(hist.length,6);
+  $('hist').innerHTML=hist.map(h=>`<li><b style="color:${h[1]}">${h[0]}</b><span>${esc(h[2])}</span></li>`).join('');
+}
+$('go').onclick=run;
+$('t').addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key==='Enter')run()});
+$('clr').onclick=()=>{$('t').value='';$('res').style.display='none';$('t').focus()};
+document.querySelectorAll('.ex').forEach(b=>b.onclick=()=>{$('t').value=b.dataset.t;run()});
+</script>
+</body>
+</html>
